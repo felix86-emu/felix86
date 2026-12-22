@@ -134,13 +134,18 @@ bool CodeCache::clearPublishedBlock(BlockMetadata* block) {
     return clearSlotLocked(block);
 }
 
-void CodeCache::setPublishedBlock(TaggedAddress address, BlockMetadata* block) {
+bool CodeCache::setPublishedBlock(TaggedAddress address, BlockMetadata* block, u64 generation) {
     if (!lock_slots) {
         block_slots[address] = block;
-        return;
+        return true;
     }
+
     auto guard = slots_lock.lock();
+    if (isCodeRuined((u64)getBlockCode(block), generation)) {
+        return false;
+    }
     block_slots[address] = block;
+    return true;
 }
 
 BlockMetadata* CodeCache::getBlockByHostPc(u64 host_pc) {

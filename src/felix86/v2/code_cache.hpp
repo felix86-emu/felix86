@@ -163,7 +163,7 @@ struct CodeCache {
 
     void removeBlockFromPages(BlockMetadata* block);
 
-    void setPublishedBlock(TaggedAddress address, BlockMetadata* block);
+    [[nodiscard]] bool setPublishedBlock(TaggedAddress address, BlockMetadata* block, u64 generation);
 
     void addHostPcLookup(u64 last_host_byte, BlockMetadata* block) {
         auto guard = host_pc_lock.lock();
