@@ -125,6 +125,10 @@ static void EmitGP(Assembler& as) {
     as.C_UNDEF();
     as.C_UNDEF();
 }
+// a helper function that exposes the EmitGP function
+void EmitGeneralProtection(biscuit::Assembler& as){
+    EmitGP(as);
+}
 
 static void EmitDivideError(Assembler& as) {
     as.SD(x0, 0, x0);

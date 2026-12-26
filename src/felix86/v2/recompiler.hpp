@@ -267,7 +267,7 @@ struct Recompiler {
 
     biscuit::FPR scratchFPR();
 
-    ZydisMnemonic decode(u64 rip, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, bool ok_to_fail = false);
+    ZydisMnemonic decode(u64 rip, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, bool ok_to_fail = false,ZyanStatus* out_status=nullptr);
 
     void popScratch();
 

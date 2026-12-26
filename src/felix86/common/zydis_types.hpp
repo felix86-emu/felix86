@@ -32,4 +32,5 @@ struct BlockInstruction {
     bool is_join = false;
     Flow flow = Flow::Unreachable;
     std::optional<u32> join_offset;
+    ZyanStatus decode_status = ZYAN_STATUS_SUCCESS;
 };
