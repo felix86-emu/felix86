@@ -1031,6 +1031,13 @@ SequenceResult Recompiler::compileSequenceAttempt(bool mode32, u64 rip, u64* pro
         // We don't clear it from the dirty_upper_gprs array, because that's the signal state that
         // needs to keep it as dirty in case we fault in this instruction
         compile_state.block_state.dirty_upper_gprs &= ~block_instruction.full_gpr_writes;
+        
+        //emit a General protection error 
+        if(block_instruction.decode_status == ZYDIS_STATUS_INSTRUCTION_TOO_LONG){
+            EmitGeneralProtection(as);
+            continue;
+        }
+
         compileInstruction(instruction, operands, rip);
 
         const u64 size = (u64)as.GetCursorPointer() - start_pc;
@@ -1543,7 +1550,10 @@ biscuit::Vec Recompiler::getVec(ZydisRegister reg) {
     return getVec(ref);
 }
 
-ZydisMnemonic Recompiler::decode(u64 rip, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, bool ok_to_fail) {
+ZydisMnemonic Recompiler::decode(u64 rip, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, bool ok_to_fail, ZyanStatus* out_status) {
+    
+    if(out_status) *out_status = ZYAN_STATUS_SUCCESS;
+    
     if (!compile_state.decoder_initialized) {
         ZydisMachineMode mode = compile_state.mode32 ? ZYDIS_MACHINE_MODE_LONG_COMPAT_32 : ZYDIS_MACHINE_MODE_LONG_64;
         ZydisStackWidth stack_width = compile_state.mode32 ? ZYDIS_STACK_WIDTH_32 : ZYDIS_STACK_WIDTH_64;
@@ -1565,6 +1575,9 @@ ZydisMnemonic Recompiler::decode(u64 rip, ZydisDecodedInstruction& instruction, 
         } else {
             status = ZydisDecoderDecodeFull(&decoder, (void*)rip, 15, &instruction, operands);
         }
+        
+        if (out_status) *out_status = status; //save the out status for future use
+        
         if (!ZYAN_SUCCESS(status)) {
             if (ok_to_fail) {
                 WARN("Failed to decode instruction at 0x%016lx", rip);
@@ -1576,6 +1589,9 @@ ZydisMnemonic Recompiler::decode(u64 rip, ZydisDecodedInstruction& instruction, 
         ASSERT(!compile_state.block_self_validating);
         ZydisDecoderContext context;
         ZyanStatus status = ZydisDecoderDecodeInstruction(&decoder, &context, (void*)rip, 15, &instruction);
+        
+        if(out_status)*out_status = status;
+        
         if (!ZYAN_SUCCESS(status)) {
             if (ok_to_fail) {
                 WARN("Failed to decode instruction at 0x%016lx", rip);
@@ -2792,7 +2808,10 @@ bool Recompiler::discoverInstructions(u64 rip, bool& superblocks) {
         current.index = instructions.size() - 1;
         current.rip = rip;
         auto& instruction = current.instruction;
-        const auto mnemonic = decode(rip, instruction, current.operands, true);
+
+        ZyanStatus status = ZYAN_STATUS_SUCCESS;
+        const auto mnemonic = decode(rip, instruction, current.operands, true,&status);
+        current.decode_status = status;
         if (speculative && (mnemonic == ZYDIS_MNEMONIC_INVALID || !canCompileSpeculatively(instruction, current.operands))) {
             // Also stop speculatively compiling on weird or invalid instructions as we may be compiling garbage
             instructions.pop_back();

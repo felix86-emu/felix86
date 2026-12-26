@@ -9,7 +9,7 @@ struct CompileState;
 namespace biscuit {
 class Assembler;
 }
-
+void EmitGeneralProtection(biscuit::Assembler& as); // helper function to expose the EmitGP function
 using HandlerPtr = void (*)(Recompiler& rec, biscuit::Assembler& as, const CompileState& state);
 
 struct Handlers {
