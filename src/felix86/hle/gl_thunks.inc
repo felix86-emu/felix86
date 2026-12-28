@@ -1380,3 +1380,6 @@ X("libGL.so", glVertexAttribL4dEXT, v_dDDDD)
 X("libGL.so", glVertexAttribL4dvEXT, v_dq)
 X("libGL.so", glVertexAttribLPointerEXT, v_ddddq)
 X("libGL.so", glPrimitiveBoundingBoxARB, v_FFFFFFFF)
+
+X("libGL.so", glImportMemoryFdEXT, v_dqdd)
+X("libGL.so", glImportSemaphoreFdEXT, v_ddd)
