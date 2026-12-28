@@ -1051,8 +1051,17 @@ void* host_eglGetProcAddress(const char* name) {
     return eglGetProcAddress(name);
 }
 
+static void set_host_program_name() {
+    // Thunked libraries may read these, so set them here
+    static std::string name = Config::getProgramName();
+    program_invocation_name = name.data();
+    program_invocation_short_name = name.data();
+}
+
 // Load the host function pointers in the thunkptr namespace with pointers using dlopen + dlsym
 void Thunks::initialize() {
+    set_host_program_name();
+
     std::filesystem::path thunks = g_config.thunks_path;
     ASSERT_MSG(std::filesystem::exists(thunks), "The thunks path set with FELIX86_THUNKS %s does not exist", thunks.c_str());
     std::string srootfs = g_config.rootfs_path.string();
