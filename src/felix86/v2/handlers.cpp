@@ -285,6 +285,7 @@ struct FusedJcc {
 static std::optional<FusedJcc> getFusedJcc(ZydisMnemonic jump_mnemonic, ZydisMnemonic flag_mnemonic) {
     bool is_cmp = flag_mnemonic == ZYDIS_MNEMONIC_CMP || flag_mnemonic == ZYDIS_MNEMONIC_SUB;
     bool is_test = flag_mnemonic == ZYDIS_MNEMONIC_TEST;
+    bool can_compare_signed = is_cmp || is_test || flag_mnemonic == ZYDIS_MNEMONIC_INC || flag_mnemonic == ZYDIS_MNEMONIC_DEC;
     switch (jump_mnemonic) {
     case ZYDIS_MNEMONIC_JZ: {
         return FusedJcc{BranchCond::EQ, FusedCompare::Equal};
@@ -335,25 +336,25 @@ static std::optional<FusedJcc> getFusedJcc(ZydisMnemonic jump_mnemonic, ZydisMne
         return FusedJcc{BranchCond::GE, FusedCompare::Signed};
     }
     case ZYDIS_MNEMONIC_JL: {
-        if (!is_cmp && !is_test) {
+        if (!can_compare_signed) {
             return std::nullopt;
         }
         return FusedJcc{BranchCond::LT, FusedCompare::Signed};
     }
     case ZYDIS_MNEMONIC_JNL: {
-        if (!is_cmp && !is_test) {
+        if (!can_compare_signed) {
             return std::nullopt;
         }
         return FusedJcc{BranchCond::GE, FusedCompare::Signed};
     }
     case ZYDIS_MNEMONIC_JLE: {
-        if (!is_cmp && !is_test) {
+        if (!can_compare_signed) {
             return std::nullopt;
         }
         return FusedJcc{BranchCond::GE, FusedCompare::Signed, true};
     }
     case ZYDIS_MNEMONIC_JNLE: {
-        if (!is_cmp && !is_test) {
+        if (!can_compare_signed) {
             return std::nullopt;
         }
         return FusedJcc{BranchCond::LT, FusedCompare::Signed, true};
@@ -428,6 +429,17 @@ static std::optional<i32> getFusedOperands(Recompiler& rec, Assembler& as, Zydis
             rec.sext(result, lhs, size == X86_SIZE_BYTE_HIGH ? X86_SIZE_BYTE : size);
             lhs = result;
         }
+    } else if (fused.kind == FusedCompare::Signed && (is_inc || is_dec)) {
+        const i32 delta = is_inc ? 1 : -1;
+        if (size == X86_SIZE_QWORD) {
+            ASSERT(allow_imm);
+            lhs = rec.getGPR(&operands[0]);
+            rec.markGPR(&operands[0]);
+            return fused.swap ? 1 - delta : -delta;
+        }
+        lhs = rec.getGPRSigned(&operands[0]);
+        as.ADDI(lhs, lhs, delta);
+        rec.setGPR(&operands[0], lhs);
     } else if (fused.kind == FusedCompare::Equal && (is_add || is_sub || is_inc || is_dec)) {
         u64 imm = (is_inc || is_dec) ? 1 : rec.sextImmediate(operands[1].imm.value.u, operands[0].size);
         if (is_sub || is_dec) {
@@ -588,6 +600,19 @@ static bool AttemptJccFusing(Recompiler& rec, u64 rip, Assembler& as, ZydisDecod
             rec.skipNext();
             return true;
         }
+    }
+
+    if ((mnemonic == ZYDIS_MNEMONIC_INC || mnemonic == ZYDIS_MNEMONIC_DEC) && fused->kind == FusedCompare::Signed && operands[0].size == 64) {
+        const i32 delta = mnemonic == ZYDIS_MNEMONIC_INC ? 1 : -1;
+        const bool branch_if_less = (fused->cond == BranchCond::LT) != fused->swap;
+        biscuit::GPR dst = rec.getGPR(&operands[0]);
+        biscuit::GPR less = rec.scratch();
+        as.SLTI(less, dst, fused->swap ? 1 - delta : -delta);
+        as.ADDI(dst, dst, delta);
+        rec.markGPR(&operands[0]);
+        JCC(rec, next_rip, as, *next_instruction, next_operands, branch_if_less ? BranchCond::NE : BranchCond::EQ, less, x0);
+        rec.skipNext();
+        return true;
     }
 
     biscuit::GPR lhs;
@@ -758,6 +783,10 @@ static bool AttemptSetccCmovFusing(Recompiler& rec, u64 rip, Assembler& as, Zydi
         }
         break;
     }
+    }
+
+    if (imm && (mnemonic == ZYDIS_MNEMONIC_INC || mnemonic == ZYDIS_MNEMONIC_DEC)) {
+        as.ADDI(lhs, lhs, mnemonic == ZYDIS_MNEMONIC_INC ? 1 : -1);
     }
 
     if (imm && fused->swap) {
