@@ -1383,3 +1383,6 @@ X("libGL.so", glPrimitiveBoundingBoxARB, v_FFFFFFFF)
 
 X("libGL.so", glImportMemoryFdEXT, v_dqdd)
 X("libGL.so", glImportSemaphoreFdEXT, v_ddd)
+
+X("libGL.so", glAddClientPointerRangeMESA, v_qq)
+X("libGL.so", glReleaseClientPointerRangeMESA, q_dq)
