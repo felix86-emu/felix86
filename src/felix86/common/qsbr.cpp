@@ -39,10 +39,10 @@ bool QSBR::is_all_past_epoch(u64 target) {
     return true;
 }
 
-void QSBR::wait_all_past_epoch(u64 target) {
+u32 QSBR::wait_all_past_epoch(u64 target) {
     // This function assumes you already checked is_all_past_epoch manually, so it pokes immediately
     ASSERT(ThreadState::Get()->IsOffline());
-    poke_threads(target);
+    const u32 pokes = poke_threads(target);
     for (u32 i = 0; !is_all_past_epoch(target); i++) {
         if (i < 64) {
 #ifdef __riscv
@@ -58,9 +58,11 @@ void QSBR::wait_all_past_epoch(u64 target) {
             nanosleep(&ts, nullptr);
         }
     }
+    return pokes;
 }
 
-void QSBR::poke_threads(u64 target) {
+u32 QSBR::poke_threads(u64 target) {
+    u32 pokes = 0;
     // We don't need a fence here before reading offline, because there's already a fence on is_all_past_epoch
     // So the state->offline load can't be reordered before the segment retiring epoch store
     auto lock = g_process_globals.states_lock.lock();
@@ -71,8 +73,10 @@ void QSBR::poke_threads(u64 target) {
             continue;
         } else {
             state->Poke();
+            ++pokes;
         }
     }
+    return pokes;
 }
 
 void QSBR::mark_offline() {

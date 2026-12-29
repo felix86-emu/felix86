@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include "biscuit/assembler.hpp"
 #include "felix86/common/log.hpp"
 #include "felix86/common/qsbr.hpp"
@@ -48,7 +49,15 @@ BlockMetadata* SharedCodeCache::copyBlock(const PublishInfo& info) {
 
         // Segment out of space, go to next segment
         const u64 generation = segment->generation.load();
+        // Threads need to be marked offline before getting the segment_lock
+        // Otherwise two threads could observe the segment as full at the same time
+        // and the thread with the lock will wait for the other thread to enter QS,
+        // which it will never do because it won't have the lock
         QSBR::mark_offline();
+        // Because of this, there's a race window where a segment could be seen as full,
+        // and in the time before we enter advanceSegment another thread reclaims it, and then by the time
+        // we reach the active segment check it is actually already reclaimed by another thread.
+        // This is part of why we need `generation` in segments, the ABA problem mentioned in the header
         advanceSegment(segment, generation);
         QSBR::mark_online();
     }
@@ -64,31 +73,34 @@ void SharedCodeCache::advanceSegment(Segment* full, u64 generation) {
         // Someone raced us...
         return;
     }
-    full->full = true;
     const u64 next_index = (full - segments.get() + 1) % segment_count;
     Segment& next = segments[next_index];
-    ASSERT(!next.full);
+    ASSERT(next.retire_epoch || !next.offsets.load(std::memory_order_relaxed));
     if (next.retire_epoch) {
-        // Reclaim the segment now
-        if (!QSBR::is_all_past_epoch(next.retire_epoch)) {
-            QSBR::wait_all_past_epoch(next.retire_epoch);
-        }
-        forgetSegmentCode(next);
-        dropOutgoing(next);
-        next.retire_epoch = 0;
-        next.generation.fetch_add(1);
+        reclaimSegment(next);
     }
     next.offsets.store(0, std::memory_order_relaxed);
     active.store(&next, std::memory_order_release);
 
     // Retire the segment ahead now to give QSBR time
     Segment& ahead = segments[(next_index + 1) % segment_count];
-    if (ahead.full) {
+    // The segments ahead in the ring will always be full and thus ahead.offsets will not be zero
+    // except for the first time we go around the ring, where every segment is already clear
+    if (ahead.offsets.load(std::memory_order_relaxed)) {
         retireSegment(ahead);
     }
 }
 
 void SharedCodeCache::retireSegment(Segment& segment) {
+    // Mark the segment as retired (generation & 1), remove its blocks from the global
+    // lookup table, and unlink any blocks that jump into the segment
+    // Threads may continue to run code in this segment, and even enter the segment
+    // because the translations still exist in their local address cache, or
+    // a thread could be in a spinlock inside the segment.
+    // That's what the quiescent states are for, when a thread's local epoch is updated to
+    // the global epoch (which is at or past retire_epoch) it will clear its own address cache
+    // to ensure there really are no new ways into the segment.
+    // When all threads give this guarantee, the segment can be reclaimed.
     segment.generation.fetch_add(1);
     {
         auto slots = slots_lock.lock_write();
@@ -100,7 +112,26 @@ void SharedCodeCache::retireSegment(Segment& segment) {
     }
     unlinkIncoming(segment);
     segment.retire_epoch = QSBR::increment_global_epoch();
-    segment.full = false;
+}
+
+void SharedCodeCache::reclaimSegment(Segment& segment) {
+    ASSERT(segment.retire_epoch);
+    u32 pokes = 0;
+    u64 wait_ns = 0;
+    if (!QSBR::is_all_past_epoch(segment.retire_epoch)) {
+        using namespace std::chrono;
+        const bool measure = g_config.print_qsbr && !g_config.quiet;
+        const auto start = measure ? steady_clock::now() : steady_clock::time_point{};
+        pokes = QSBR::wait_all_past_epoch(segment.retire_epoch);
+        if (measure) {
+            wait_ns = duration_cast<nanoseconds>(steady_clock::now() - start).count();
+        }
+    }
+    QSBRLOG("segment=%td epoch=%lu pokes=%u wait_ns=%lu", &segment - segments.get(), segment.retire_epoch, pokes, wait_ns);
+    forgetSegmentCode(segment);
+    dropOutgoing(segment);
+    segment.retire_epoch = 0;
+    segment.generation.fetch_add(1);
 }
 
 u64 SharedCodeCache::codeGeneration(u64 pc) const {
@@ -159,6 +190,8 @@ void SharedCodeCache::setLinkLocked(LinkRecord& record, bool defer_flush) {
     if (destination || was_linked) {
         __atomic_store_n((u32*)jump, instruction, __ATOMIC_RELAXED);
         if (was_linked && !defer_flush) {
+            // Flushing is expensive, do it only if it was a link. A stale unlinked jump just
+            // goes back to the dispatcher, but a stale link could reach reclaimed code
             flushCode((u64)jump, (u64)jump + sizeof(u32));
         }
     }

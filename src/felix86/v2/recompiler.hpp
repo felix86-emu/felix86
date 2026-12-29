@@ -11,6 +11,7 @@
 #include "biscuit/registers.hpp"
 #include "felix86/common/config.hpp"
 #include "felix86/common/frame.hpp"
+#include "felix86/common/qsbr.hpp"
 #include "felix86/common/state.hpp"
 #include "felix86/common/types.hpp"
 #include "felix86/common/utility.hpp"
@@ -618,6 +619,8 @@ struct Recompiler {
             const bool use_private = needsPrivateCodeCache(state);
             if (use_private != isUsingPrivateCache()) {
                 selectCodeCache(use_private);
+            } else if (!use_private) {
+                QSBR::enter_quiescent_state();
             }
         }
 
