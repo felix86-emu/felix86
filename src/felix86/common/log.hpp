@@ -74,6 +74,13 @@ private:
         }                                                                                                                                            \
     } while (0)
 
+#define QSBRLOG(format, ...)                                                                                                                         \
+    do {                                                                                                                                             \
+        if (!g_config.quiet && g_config.print_qsbr) {                                                                                                \
+            Logger::log(ANSI_COLOR_MAGENTA "QSBR " format ANSI_COLOR_RESET "\n", ##__VA_ARGS__);                                                     \
+        }                                                                                                                                            \
+    } while (0)
+
 #define CPUIDLOG(format, ...)                                                                                                                        \
     do {                                                                                                                                             \
         if (!g_config.quiet && g_config.print_cpuid) {                                                                                               \
