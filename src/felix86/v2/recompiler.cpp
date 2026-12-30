@@ -3539,27 +3539,44 @@ void Recompiler::emitSideExit(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rh
 
 void Recompiler::bindSideExits(u64 rip, bool fallthrough) {
     BlockState& state = compile_state.block_state;
-    if (fallthrough && (state.pushpop_offset != 0 || state.dirty_upper_gprs != 0 || !isX87Reset())) {
+    if (fallthrough && (state.pushpop_offset != 0 || !isX87Reset())) {
         return;
     }
 
     bool bound = false;
-    const ptrdiff_t offset = as.GetCodeBuffer().GetCursorOffset();
+    const auto can_bind = [&](const SideExit& side_exit) {
+        if (side_exit.label.IsBound() || side_exit.target != rip || !side_exit.canReach(as.GetCodeBuffer().GetCursorOffset())) {
+            return false;
+        }
+
+        const BlockState& other = side_exit.block_state;
+        if (!side_exit.x87_reset || other.pushpop_offset != 0 || other.dirty_upper_gprs != 0) {
+            return false;
+        }
+        if (!fallthrough && !bound) {
+            return true;
+        }
+
+        return other.ripreg_value == state.ripreg_value && other.x87_state == state.x87_state && other.fsrm_sse == state.fsrm_sse;
+    };
+
+    if (fallthrough && state.dirty_upper_gprs != 0) {
+        u16 unknown_upper = 0;
+        for (const SideExit& side_exit : compile_state.side_exits) {
+            if (can_bind(side_exit)) {
+                unknown_upper |= ~side_exit.block_state.zext.below32;
+            }
+        }
+        flushDirtyUpperGprs(unknown_upper);
+    }
+
     for (SideExit& side_exit : compile_state.side_exits) {
         const BlockState& other = side_exit.block_state;
-        if (side_exit.label.IsBound() || side_exit.target != rip) {
-            continue;
-        }
-        if (!side_exit.x87_reset || other.pushpop_offset != 0 || !side_exit.canReach(offset)) {
+        if (!can_bind(side_exit)) {
             continue;
         }
         if (!fallthrough && !bound) {
-            if (other.dirty_upper_gprs != 0) {
-                continue;
-            }
             state = other;
-        } else if (other.ripreg_value != state.ripreg_value || other.x87_state != state.x87_state || other.fsrm_sse != state.fsrm_sse) {
-            continue;
         }
 
         as.Bind(&side_exit.label);
