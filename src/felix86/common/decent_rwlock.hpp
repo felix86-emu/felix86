@@ -7,9 +7,7 @@
 #include <unistd.h>
 #include "felix86/common/types.hpp"
 
-// pthread_rwlock_t relies on the cached TID in glibc, which may not be set properly if we call pthread_create with custom flags
-// under our custom glibc. We don't want to pass CLONE_PARENT_SETTID to the pthread flags either as that could lead to trouble.
-// So we roll our own which is good enough and works.
+// pthread_rwlock_t relies on the cached TID in glibc, so we roll our own which is good enough and works
 struct decent_rwlock_t {
     void read_lock() {
         u32 current = __atomic_load_n(&state, __ATOMIC_SEQ_CST);
