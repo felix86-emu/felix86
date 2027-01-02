@@ -389,6 +389,12 @@ static error_t parse_opt(int key, char* arg, struct argp_state* state) {
     case -3: {
         // get-config
         ASSERT(Config::initialize(true));
+        if (g_config.rootfs_path.empty()) {
+            g_config.rootfs_path = FELIX86_DEFAULT_ROOTFS_PATH;
+        }
+        if (g_config.thunks_path.empty()) {
+            g_config.thunks_path = FELIX86_DEFAULT_THUNKS_PATH;
+        }
         std::string group{};
         std::string field{};
 
