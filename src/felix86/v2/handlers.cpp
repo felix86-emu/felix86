@@ -16063,6 +16063,18 @@ FAST_HANDLE(VPMASKMOVQ) {
 using FuncPtr2 = void (Assembler::*)(biscuit::Vec, biscuit::Vec, biscuit::VecMask);
 using FuncPtr3 = void (Assembler::*)(biscuit::Vec, biscuit::Vec, biscuit::Vec, biscuit::VecMask);
 
+static bool VZERO_IDIOM(Recompiler& rec, Assembler& as, ZydisDecodedOperand* operands) {
+    if (operands[1].type != ZYDIS_OPERAND_TYPE_REGISTER || operands[2].type != ZYDIS_OPERAND_TYPE_REGISTER ||
+        operands[1].reg.value != operands[2].reg.value) {
+        return false;
+    }
+    if (!rec.isCurrentLength256()) {
+        rec.setVectorState(SEW::E8, 32);
+    }
+    as.VMV(rec.getVec(&operands[0]), 0);
+    return true;
+}
+
 template <typename Func>
 inline static void AVX_Operation(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, Func operation,
                                  SEW sew, int elements) {
@@ -16991,14 +17003,23 @@ FAST_HANDLE(VPOR) {
 }
 
 FAST_HANDLE(VXORPS) {
+    if (VZERO_IDIOM(rec, as, operands)) {
+        return;
+    }
     AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VXOR, SEW::E32, 8);
 }
 
 FAST_HANDLE(VXORPD) {
+    if (VZERO_IDIOM(rec, as, operands)) {
+        return;
+    }
     AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VXOR, SEW::E64, 4);
 }
 
 FAST_HANDLE(VPXOR) {
+    if (VZERO_IDIOM(rec, as, operands)) {
+        return;
+    }
     bool is_xmms = operands[0].size == 128;
     biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
     biscuit::Vec src1 = rec.getVec(&operands[1]);
@@ -18597,11 +18618,12 @@ FAST_HANDLE(VPSHUFD) {
     };
 
     u8 imm = rec.getImmediate(&operands[2]);
+    const bool is_xmms = !instruction.raw.vex.L;
 
     Iota iota;
     for (int i = 0; i < 4; i++) {
         iota.data[i] = (imm >> (i * 2)) & 0b11;
-        iota.data[4 + i] = ((imm >> (i * 2)) & 0b11) + 4; // pick from high elements
+        iota.data[4 + i] = is_xmms ? UINT32_MAX : ((imm >> (i * 2)) & 0b11) + 4; // pick from high elements
     }
 
     // TODO: move to literal pool eventually
@@ -18611,14 +18633,18 @@ FAST_HANDLE(VPSHUFD) {
     as.Place(&iota_literal);
     as.Bind(&after);
 
-    biscuit::Vec dst = rec.scratchVec(); // TODO: can be non-scratch when dst != src and ymms
+    biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
+    biscuit::Vec result = dst == src ? rec.scratchVec() : dst;
     biscuit::Vec iota_reg = rec.scratchVec();
     biscuit::GPR address = rec.scratch();
     rec.setVectorState(SEW::E32, 8);
     as.LILiteral(address, &iota_literal);
     as.VLE32(iota_reg, address);
-    as.VRGATHER(dst, src, iota_reg);
+    as.VRGATHER(result, src, iota_reg);
+    if (result != dst) {
+        as.VMV1R(dst, result);
+    }
     rec.setVec(&operands[0], dst);
 }
 
