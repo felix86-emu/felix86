@@ -6023,7 +6023,7 @@
         "disassembly": "vshufpd ymm1, ymm2, [rdi], 0xAA"
     },
     "c5fd70dcaa": {
-        "instruction_count": 15,
+        "instruction_count": 14,
         "expected_asm": [
             "JAL             zero, 0x24(36)",
             "C.SLLI          zero, 0x0(0)",
@@ -6037,14 +6037,13 @@
             "VSETIVLI        zero, 8, e32, m1, tu, mu",
             "AUIPC           ra, 0x0(0)",
             "ADDI            ra, ra, 0xffffffdc(-36)",
-            "VLE32.V         v3, ra, none, 1",
-            "VRGATHER.VV     v2, xmm4, v3, none",
-            "VMV1R.V         xmm3, v2"
+            "VLE32.V         v2, ra, none, 1",
+            "VRGATHER.VV     xmm3, xmm4, v2, none"
         ],
         "disassembly": "vpshufd ymm3, ymm4, 0xAA"
     },
     "c5fd700faa": {
-        "instruction_count": 17,
+        "instruction_count": 16,
         "expected_asm": [
             "JAL             zero, 0x24(36)",
             "C.SLLI          zero, 0x0(0)",
@@ -6056,61 +6055,54 @@
             "C.SLLI          zero, 0x1(1)",
             "C.SLLI          zero, 0x1(1)",
             "VSETVLI         ra, zero, e8, m1, tu, mu",
-            "VLE8.V          v3, rdi, none, 1",
+            "VLE8.V          v2, rdi, none, 1",
             "VSETIVLI        zero, 8, e32, m1, tu, mu",
             "AUIPC           ra, 0x0(0)",
             "ADDI            ra, ra, 0xffffffd4(-44)",
-            "VLE32.V         v4, ra, none, 1",
-            "VRGATHER.VV     v2, v3, v4, none",
-            "VMV1R.V         xmm1, v2"
+            "VLE32.V         v3, ra, none, 1",
+            "VRGATHER.VV     xmm1, v2, v3, none"
         ],
         "disassembly": "vpshufd ymm1, [rdi], 0xAA"
     },
     "c5f970dcaa": {
-        "instruction_count": 17,
+        "instruction_count": 14,
         "expected_asm": [
             "JAL             zero, 0x24(36)",
             "C.SLLI          zero, 0x0(0)",
             "C.SLLI          zero, 0x0(0)",
             "C.SLLI          zero, 0x0(0)",
             "C.SLLI          zero, 0x0(0)",
-            "C.SLLI          zero, 0x1(1)",
-            "C.SLLI          zero, 0x1(1)",
-            "C.SLLI          zero, 0x1(1)",
-            "C.SLLI          zero, 0x1(1)",
+            "FFFFFFFF ???",
+            "FFFFFFFF ???",
+            "FFFFFFFF ???",
+            "FFFFFFFF ???",
             "VSETIVLI        zero, 8, e32, m1, tu, mu",
             "AUIPC           ra, 0x0(0)",
             "ADDI            ra, ra, 0xffffffdc(-36)",
-            "VLE32.V         v3, ra, none, 1",
-            "VRGATHER.VV     v2, xmm4, v3, none",
-            "VSETIVLI        zero, 4, e64, m1, tu, mu",
-            "VMV.V.I         vmask, 0xfffffffc(-4)",
-            "VMERGE.VIM      xmm3, v2, 0x0(0)"
+            "VLE32.V         v2, ra, none, 1",
+            "VRGATHER.VV     xmm3, xmm4, v2, none"
         ],
         "disassembly": "vpshufd xmm3, xmm4, 0xAA"
     },
     "c5f9700faa": {
-        "instruction_count": 19,
+        "instruction_count": 16,
         "expected_asm": [
             "JAL             zero, 0x24(36)",
             "C.SLLI          zero, 0x0(0)",
             "C.SLLI          zero, 0x0(0)",
             "C.SLLI          zero, 0x0(0)",
             "C.SLLI          zero, 0x0(0)",
-            "C.SLLI          zero, 0x1(1)",
-            "C.SLLI          zero, 0x1(1)",
-            "C.SLLI          zero, 0x1(1)",
-            "C.SLLI          zero, 0x1(1)",
+            "FFFFFFFF ???",
+            "FFFFFFFF ???",
+            "FFFFFFFF ???",
+            "FFFFFFFF ???",
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
-            "VLE8.V          v3, rdi, none, 1",
+            "VLE8.V          v2, rdi, none, 1",
             "VSETIVLI        zero, 8, e32, m1, tu, mu",
             "AUIPC           ra, 0x0(0)",
             "ADDI            ra, ra, 0xffffffd4(-44)",
-            "VLE32.V         v4, ra, none, 1",
-            "VRGATHER.VV     v2, v3, v4, none",
-            "VSETIVLI        zero, 4, e64, m1, tu, mu",
-            "VMV.V.I         vmask, 0xfffffffc(-4)",
-            "VMERGE.VIM      xmm1, v2, 0x0(0)"
+            "VLE32.V         v3, ra, none, 1",
+            "VRGATHER.VV     xmm1, v2, v3, none"
         ],
         "disassembly": "vpshufd xmm1, [rdi], 0xAA"
     },
