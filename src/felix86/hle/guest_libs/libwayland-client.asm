@@ -170,7 +170,7 @@ wl_log_set_handler_client:
 ; TODO: callback stuff...
 ret
 
-section .init_array
+section .init_array write
     dq __felix86_constructor
 
 section .note.GNU-stack noalloc noexec nowrite progbits

@@ -18,9 +18,9 @@ else()
     message(FATAL_ERROR "x86-64 binutils required for VDSO, set FELIX86_X86_CROSS to an x86-64 binutils prefix")
 endif()
 
-find_program(CROSS_LD "${FELIX86_X86_CROSS}ld")
-find_program(CROSS_STRIP "${FELIX86_X86_CROSS}strip")
-find_program(CROSS_READELF "${FELIX86_X86_CROSS}readelf")
+find_program(CROSS_LD NAMES "${FELIX86_X86_CROSS}ld" ld.lld)
+find_program(CROSS_STRIP NAMES "${FELIX86_X86_CROSS}strip" llvm-strip)
+find_program(CROSS_READELF NAMES "${FELIX86_X86_CROSS}readelf" llvm-readelf)
 
 if(NOT CROSS_LD)
     message(FATAL_ERROR "Could not find ${FELIX86_X86_CROSS}ld, set FELIX86_X86_CROSS to an x86-64 binutils prefix")

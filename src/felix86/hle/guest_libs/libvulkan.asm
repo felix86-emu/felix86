@@ -2282,7 +2282,7 @@ invlpg [rax]
 db "vkGetPhysicalDeviceXlibPresentationSupportKHR", 0
 ret
 
-section .init_array
+section .init_array write
     dq __felix86_constructor
 
 section .note.GNU-stack noalloc noexec nowrite progbits
