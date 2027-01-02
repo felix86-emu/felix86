@@ -52,7 +52,7 @@ struct Config {
     static std::filesystem::path getProgramPath();
     static std::string getProgramName();
     static bool isWine();
-    static void save(const std::filesystem::path& path, const Config& config, bool only_non_default = false);
+    static void save(const std::filesystem::path& path, const Config& config);
 
     static std::filesystem::path getConfigFilePath();
     static std::filesystem::path getProfilesDir();

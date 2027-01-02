@@ -99,15 +99,6 @@ bool Config::initialize(bool ignore_envs) {
     if (!no_config_file) {
         config_path = getConfigFilePath();
 
-        if (!std::filesystem::exists(config_path) && euid == 0) {
-            std::error_code ec;
-            std::filesystem::create_directories(config_path.parent_path(), ec);
-            save(config_path, g_config);
-            ASSERT_MSG(chown(config_path.c_str(), 0, 0) == 0, "Failed to chown(%s, 0, 0), errno: %d", config_path.c_str(), errno);
-            chmod(config_path.c_str(), 0644);
-            LOG("Created configuration file: %s", config_path.c_str());
-        }
-
         if (euid != 0) {
             profiles_path = getProfilesDir();
         }
@@ -469,12 +460,12 @@ std::string stringify_toml<u64>(const u64& value) {
     return fmt::format("{:#x}", value);
 }
 
-void Config::save(const std::filesystem::path& path, const Config& config, bool only_non_default) {
+void Config::save(const std::filesystem::path& path, const Config& config) {
     std::string toml;
     std::string current_group;
 
 #define X(group, type, name, default_value, env_name, description)                                                                                   \
-    if (!only_non_default || config.name != default_value) {                                                                                         \
+    if (config.name != default_value) {                                                                                                              \
         if (current_group != #group) {                                                                                                               \
             current_group = #group;                                                                                                                  \
             toml += "[" #group "]\n";                                                                                                                \
@@ -487,6 +478,8 @@ void Config::save(const std::filesystem::path& path, const Config& config, bool 
 #include "config.inc"
 #undef X
 
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
     std::ofstream ofs(path);
     if (!ofs.is_open()) {
         WARN("Failed to open config file %s to edit it", path.c_str());
