@@ -2490,6 +2490,18 @@ biscuit::GPR Recompiler::lea(const ZydisDecodedOperand* operand, bool use_temp, 
     i64 disp = operand->mem.disp.value;
     bool addressing32 = compile_state.mode32 || (compile_state.instruction->attributes & ZYDIS_ATTRIB_HAS_ADDRESSSIZE);
     bool rip_relative = operand->mem.base == ZYDIS_REGISTER_RIP || operand->mem.base == ZYDIS_REGISTER_EIP;
+    const u64 rip_target = compile_state.rip + compile_state.instruction->length + (u64)disp;
+    // If the RIP fits in 2GiB we can calculate it as LUI+offset in load/store
+    if (rip_relative && offset && !has_segment && !addressing32 && !g_config.paranoid && !relocatable && rip_target + 0x800 < 0x80000000) {
+        biscuit::GPR address = forced_dst == x0 ? scratch() : forced_dst;
+        const i64 low = (i64)(rip_target << 52) >> 52;
+        as.LUI(address, (rip_target + 0x800) >> 12);
+        compile_state.cached_lea = address;
+        compile_state.cached_lea_operand = operand;
+        compile_state.cached_lea_offset = low;
+        *offset = low;
+        return address;
+    }
     bool can_fold = offset && disp != 0 && !has_segment && !g_config.paranoid && (g_config.no_address_overflow || !addressing32);
     bool fold_disp = can_fold && IsValidSigned12BitImm(disp);
     if (fold_disp) {
