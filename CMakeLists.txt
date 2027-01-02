@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 option(FELIX86_BUILD_THUNKING "Build with thunking support" ON)
 option(FELIX86_MONTHLY_RELEASE "Build as a monthly release" OFF)
 option(FELIX86_VALIDATE_BINFMT_MISC "Warn if felix86 binary is not the one installed in binfmt_misc" ON)
-# Disables binfmt-misc registration commands, suggests to install the rootfs package if one not found
+# Disables binfmt-misc registration commands
 option(FELIX86_PACKAGE_MANAGED "Installation managed by the package manager" OFF)
 set(FELIX86_CONFIG_PATH "/etc/opt/felix86/config.toml" CACHE STRING "Path to the system-wide configuration file")
 set(FELIX86_DEFAULT_ROOTFS_PATH "/opt/felix86/rootfs" CACHE STRING "Rootfs path used when general.rootfs_path is not set")
