@@ -40,15 +40,10 @@ static void rootfs_not_set_error() {
         fprintf(stderr, TR("Rootfs path not set in %s and the default rootfs %s does not exist\n"), g_config.path().c_str(),
                 FELIX86_DEFAULT_ROOTFS_PATH);
     }
-#ifdef FELIX86_PACKAGE_MANAGED
-    fprintf(stderr, TR("Install the felix86-rootfs package using your package manager, or set a rootfs path using `sudo felix86 --set-config "
-                       "general.rootfs_path=/path/to/rootfs`.\n"));
-    exit(1);
-#endif
     fprintf(stderr, TR("Set it using `sudo felix86 --set-config general.rootfs_path=/path/to/rootfs`.\n"));
     fprintf(stderr, TR("Consult the installation guide: https://felix86.com/docs/users/installation-guide/\n\n"));
     fprintf(stderr, TR("If you don't have an x86 rootfs, you can use the rootfs installer script to download and install one:\n"));
-    fprintf(stderr, "    bash <(curl -s https://install.felix86.com/rootfs.sh)\n");
+    fprintf(stderr, "    curl -fsSL https://install.felix86.com/rootfs.sh | bash\n");
     exit(1);
 }
 
