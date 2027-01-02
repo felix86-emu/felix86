@@ -343,7 +343,7 @@ db "__glXGLLoadGLXFunction", 0
 ret
 
 
-section .data.rel.ro
+section .data.rel.ro write
 global __GLXGL_CORE_FUNCTIONS
 align 16
 
@@ -388,7 +388,7 @@ __GLXGL_CORE_FUNCTIONS:
     dq glXWaitGL
     dq glXWaitX
 
-section .init_array
+section .init_array write
     dq __felix86_constructor
 
 section .note.GNU-stack noalloc noexec nowrite progbits

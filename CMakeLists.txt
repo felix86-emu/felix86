@@ -56,8 +56,8 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "riscv64")
 
     # Just an extra layer of making sure the compiler doesn't decide to use GP as an allocatable reg
     # -mno-relax should be enough but you never know
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -ffixed-gp")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -ffixed-gp")
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -ffixed-x3")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -ffixed-x3")
 endif()
 
 include(ExternalProject)
