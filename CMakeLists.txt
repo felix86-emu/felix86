@@ -266,6 +266,10 @@ endif()
 
 if (FELIX86_PACKAGE_MANAGED)
     target_compile_definitions(felix86_core PUBLIC FELIX86_PACKAGE_MANAGED)
+    foreach (ARCH x86_64 i386)
+        configure_file(src/felix86/common/binfmt/felix86-${ARCH}.conf.in ${CMAKE_BINARY_DIR}/felix86-${ARCH}.conf @ONLY)
+        install(FILES ${CMAKE_BINARY_DIR}/felix86-${ARCH}.conf DESTINATION lib/binfmt.d)
+    endforeach()
 endif()
 
 if (FELIX86_VALIDATE_BINFMT_MISC)
