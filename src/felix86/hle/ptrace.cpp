@@ -370,6 +370,40 @@ static RemoteState get_remote_state(pid_t pid) {
     return RemoteState(remote_state_ptr, pid);
 }
 
+static bool is_tls_donor(pid_t pid, const RemoteState& remote_state) {
+    const u64 stack = remote_state->ptrace_data.stop_info.tls_donor_stack;
+    if (stack == 0) {
+        return false;
+    }
+
+    riscv_user_regs_struct regs;
+    struct iovec io;
+    io.iov_base = &regs;
+    io.iov_len = sizeof(regs);
+    if (__ptrace(PTRACE_GETREGSET, pid, (void*)1, &io) != 0) {
+        return false;
+    }
+    return regs.sp > stack && regs.sp <= stack + tls_donor_stack_size;
+}
+
+static void detach_tls_donor(pid_t parent) {
+    unsigned long donor = 0;
+    if (__ptrace(PTRACE_GETEVENTMSG, parent, 0, &donor) != 0) {
+        return;
+    }
+
+    int status;
+    int result;
+    do {
+        result = syscall(SYS_wait4, (pid_t)donor, &status, __WALL, nullptr);
+    } while (result == -1 && errno == EINTR);
+
+    if (result == (int)donor && WIFSTOPPED(status)) {
+        HOSTPTRACELOG("Detaching TLS donor %d", (pid_t)donor);
+        __ptrace(PTRACE_DETACH, (pid_t)donor, 0, 0);
+    }
+}
+
 static void get_regs(bool tracer_mode32, const RemoteState& remote_state, void* data) {
     const UserContext& remote_ctx = remote_state->ctx;
     if (tracer_mode32) {
@@ -503,6 +537,13 @@ int wait4(pid_t wait_pid, int* status, int flags, struct rusage* ru) {
                 RemoteState remote_state = get_remote_state(pid);
                 int sig = WSTOPSIG(host_status);
                 HOSTPTRACELOG("Host stop at pid %d, signal: %d, event: %d", pid, sig, (u8)(host_status >> 16));
+                if (remote_state && is_tls_donor(pid, remote_state)) {
+                    HOSTPTRACELOG("Detaching TLS donor %d", pid);
+                    remote_state.release();
+                    __ptrace(PTRACE_DETACH, pid, 0, 0);
+                    continue;
+                }
+
                 if (sig == SIGTRAP) {
                     // This may be a host execve-stop, or a clone/fork event, which we need to skip
                     // As described in syscall.cpp execve handler, right before an execve happens
@@ -512,6 +553,9 @@ int wait4(pid_t wait_pid, int* status, int flags, struct rusage* ru) {
                     u8 event = (host_status >> 16) & 0xFF;
                     if (event == PTRACE_EVENT_FORK || event == PTRACE_EVENT_CLONE) {
                         HOSTPTRACELOG("Skipping fork/clone event from %d", pid);
+                        if (event == PTRACE_EVENT_CLONE && remote_state && remote_state->ptrace_data.stop_info.tls_donor_stack != 0) {
+                            detach_tls_donor(pid);
+                        }
                         remote_state.release(); // nothing to commit
                         int result = __ptrace(PTRACE_CONT, pid, 0, 0);
                         ASSERT(result == 0);
@@ -550,6 +594,7 @@ int wait4(pid_t wait_pid, int* status, int flags, struct rusage* ru) {
                     // This may be the signal from forking/vforking/cloning, which we want to skip and re-raise as SIGPTRACE later
                     if (remote_state->ptrace_data.stop_info.in_clone) {
                         HOSTPTRACELOG("Skipping clone SIGSTOP on %d", pid);
+                        remote_state.release();
                         int result = __ptrace(PTRACE_CONT, pid, 0, 0);
                         ASSERT(result == 0);
                         continue;

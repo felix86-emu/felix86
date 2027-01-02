@@ -9,6 +9,7 @@
 #include <sys/poll.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <sys/rseq.h>
 #include <sys/syscall.h>
 #include "felix86/common/exit.hpp"
 #include "felix86/common/global.hpp"
@@ -79,10 +80,6 @@ static void pthread_handler_impl(void* args, void* host_stack) {
         *clone_args.parent_tid = tid;
     }
 
-    if (clone_args.guest_flags & CLONE_PIDFD) {
-        ERROR("CLONE_PIDFD in pthread_handler is not handled");
-    }
-
     if (clone_args.guest_flags & CLONE_CHILD_CLEARTID) {
         state->clear_tid_address = clone_args.child_tid;
     }
@@ -94,8 +91,6 @@ static void pthread_handler_impl(void* args, void* host_stack) {
 
     if (clone_args.guest_flags & CLONE_SETTLS) {
         state->SetTLS(clone_args.new_tls);
-    } else if (clone_args.new_tls) {
-        ERROR("TLS specified but CLONE_SETTLS not set");
     }
 
     // A child process created via fork(2) inherits a
@@ -162,20 +157,7 @@ void Threads::StartMainThread(ThreadState* state) {
 }
 
 static int clone_handler(void* args) {
-    CloneArgs* clone_args = (CloneArgs*)args;
-    ASSERT(clone_args->guest_flags & CLONE_VM);
-
-    // We can't use this cloned process, because when the guest created it, it passed a guest TLS which we can't use,
-    // both due to differences in TLS and because the guest needs it, and creating a host TLS is not possible sans some hacky ways.
-    // So we need to create a pthread (which will create a proper TLS) as the actual child process.
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, PTHREAD_STACK_MIN);
-    pthread_create(&clone_args->new_thread, &attr, pthread_handler, args);
-    pthread_attr_destroy(&attr);
-    pthread_detach(clone_args->new_thread);
-
-    return 0;
+    start_on_host_stack(args, pthread_handler_impl);
 }
 
 #ifndef CLONE_CLEAR_SIGHAND
@@ -233,122 +215,187 @@ static std::string flags_to_string(u64 f) {
     return flags;
 }
 
-static long CloneMe(CloneArgs& host_clone_args) {
-    ASSERT(host_clone_args.guest_flags & CLONE_VM);
-    if (!(host_clone_args.guest_flags & CLONE_THREAD)) {
-        WARN("Starting thread with CLONE_VM but without CLONE_THREAD");
+struct GlibcFieldDescriptor {
+    u32 size_in_bits;
+    u32 element_count;
+    u32 offset;
+};
+
+static_assert(sizeof(GlibcFieldDescriptor) == 12);
+
+struct TLSDonor {
+    void* stack_pointer;
+    void* thread_pointer;
+    void* (*handler)(void*);
+    const GlibcFieldDescriptor* tid_descriptor;
+    pid_t* cached_tid;
+    pid_t tid;
+    int alive;
+};
+
+static_assert(offsetof(TLSDonor, stack_pointer) == 0);
+static_assert(offsetof(TLSDonor, thread_pointer) == 8);
+static_assert(offsetof(TLSDonor, handler) == 16);
+
+#ifdef __riscv
+__attribute__((naked)) static void* tls_donor_trampoline(void* donor) {
+    asm volatile(R"(
+        sd sp, 0(a0)
+        sd tp, 8(a0)
+        ld t0, 16(a0)
+        jr t0
+    )");
+}
+#else
+static void* tls_donor_trampoline(void* donor) {
+    UNREACHABLE();
+}
+#endif
+
+static void* tls_donor_handler(void* arg) {
+    TLSDonor* donor = (TLSDonor*)arg;
+    donor->tid = gettid();
+    // Try to set cached_tid, if we successfully got tid_descriptor, so we can change the cached TID in the TLS
+    // This should not fail in glibc but may not work in other libcs, which we don't currently support
+    if (donor->tid_descriptor && donor->tid_descriptor->size_in_bits == sizeof(pid_t) * CHAR_BIT) {
+        pid_t* cached_tid = (pid_t*)((u8*)pthread_self() + donor->tid_descriptor->offset);
+        if (*cached_tid == donor->tid) {
+            donor->cached_tid = cached_tid;
+        }
     }
-    ASSERT(!(host_clone_args.guest_flags & CLONE_VFORK)); // should be handled in a vfork handler
-    void* host_stack = malloc(1024 * 1024);
-
-    if (host_clone_args.guest_flags & CLONE_PIDFD) {
-        ERROR("CLONE_PIDFD in CloneMe is not handled");
-    }
-
-    bool trace_clone;
-    ThreadState* state = ThreadState::Get();
-    trace_clone = state->ptrace_data.constants.flags & PTRACE_O_TRACECLONE;
-    if (Ptrace::is_traced(state) && trace_clone) {
-        WARN("Process %d is traced and runs clone with uncommon flags %s, needs glibc fork to work", gettid(),
-             flags_to_string(host_clone_args.guest_flags).c_str());
-    }
-
-    // We use this "tid" to check that the cloned process has finished
-    pid_t clone_tid = -1;
-
-    int host_flags = (host_clone_args.guest_flags & (~CLONE_SETTLS)) | CLONE_CHILD_CLEARTID;
-
-    // Similar to fork handler, we need to signal to the tracer that the child SIGSTOP is to be skipped
-    long result = clone(clone_handler, (u8*)host_stack + 1024 * 1024, host_flags, &host_clone_args, nullptr, nullptr, &clone_tid);
-
-    // Wait for the clone_handler to finish
-    syscall(SYS_futex, &clone_tid, FUTEX_WAIT, -1, nullptr, nullptr, 0);
-
-    // Wait for the pthread_handler to finish initialization and set this flag
-    while (!__atomic_load_n(&host_clone_args.new_tid, __ATOMIC_SEQ_CST))
-        ;
-
-    // This is finally safe to free
-    free(host_stack);
-
-    if (result < 0) {
-        ERROR("clone failed with %d", errno);
-    }
-
-    // Return the tid of the new thread that was started inside the clone_handler
-    result = host_clone_args.new_tid;
-
-    if (Ptrace::is_traced(state) && trace_clone) {
-        int sig = SIGTRAP;
-        siginfo_t info;
-        memset(&info, 0, sizeof(siginfo_t));
-        Ptrace::raise_stop(StopType::EventStop, sig, &info, PTRACE_EVENT_CLONE, result);
-    }
-
-    return result;
+    syscall(SYS_set_tid_address, &donor->alive);
+    syscall(SYS_exit, 0);
+    UNREACHABLE();
 }
 
-using pthread_attr_setsysflags_t = int (*)(pthread_attr_t*, size_t);
-
-static pthread_attr_setsysflags_t felix86_get_pthread_attr_setsysflags_ptr() {
-    static void* pthread_attr_setsysflags_p = dlsym(RTLD_DEFAULT, "pthread_attr_setsysflags");
-    if (!pthread_attr_setsysflags_p) {
-        WARN_ONCE("pthread_attr_setsysflags not found, custom libc not present, using legacy clone implementation");
-        return NULL;
+// Even when the kernel writes to our donor.alive via CLONE_CHILD_CLEARTID, the thread will continue to exist for a short
+// while after. We can kill it with signal == 0 to check if its alive, wait for it to be fully removed.
+// If we didn't do that, syscalls that assume you have no other threads (e.g. unshare) could fail even tho the thread is supposed
+// to be dead. So we wait until the thread truly no longer exists.
+// There's no better way in Linux versions we want to support to do this (e.g. waitpid isn't an option, we aren't the parent of the pthread)
+// In Linux 6.9 there's pidfd_open with PIDFD_THREAD + poll but we still support SpacemiT K1 and those come with older kernels
+static void wait_until_thread_is_gone(pid_t tid) {
+    auto thread_exists = [](pid_t tid) { return syscall(SYS_tgkill, getpid(), tid, 0) == 0; };
+    while (thread_exists(tid)) {
+        usleep(10);
     }
-    return (pthread_attr_setsysflags_t)pthread_attr_setsysflags_p;
 }
 
-static long NewCloneMe(CloneArgs& host_clone_args) {
-    // We use a custom pthread_attr_t in our custom libc. It makes use of a `void* unused` field in pthread_attr_t
-    // so as to not disturb the size. This way the usage of pthread_attr_t here allocates enough stack space.
-    // This way we can use the TLS created by the libc via pthread_create and also modify the flags to be accurate on the guest side.
-    // The custom libc is installed by default via the installation script, but if not present the code will fallback to the old
-    // method using CloneMe and work as before
-    ASSERT(host_clone_args.guest_flags & CLONE_VM);
-    u64 pthread_create_flags =
-        CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SYSVSEM | CLONE_SIGHAND | CLONE_THREAD | CLONE_SETTLS | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID;
+static int create_tls_donor(ThreadState* state, TLSDonor& donor) {
+    void* stack = mmap(nullptr, tls_donor_stack_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK, -1, 0);
+    if (stack == MAP_FAILED) {
+        return errno;
+    }
 
-    // Seems like Zenity passes CLONE_DETACHED which is an ignored flag in `clone` and one that causes -EINVAL in `clone3`.
-    // Since it would ruin our guest_flags == pthread_create_flags comparison and end up in the custom libc path (where clone3 would EINVAL), we just
-    // remove it from the flag set here
-    host_clone_args.guest_flags &= ~CLONE_DETACHED;
+    donor = {};
+    donor.handler = tls_donor_handler;
+    // This value can tell us where the cached TID exists inside the TLS, so we can change it when we donate
+    // the TLS to a new process
+    donor.tid_descriptor = (const GlibcFieldDescriptor*)dlsym(RTLD_DEFAULT, "_thread_db_pthread_tid");
+    donor.alive = 1;
 
     pthread_attr_t attr;
     pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, PTHREAD_STACK_MIN);
-    if (host_clone_args.guest_flags == pthread_create_flags) {
-        // Great, just passthrough to host
-    } else {
-        // Try to use our custom glibc function to manipulate the pthread_create clone flags
-        pthread_attr_setsysflags_t pthread_attr_setsysflags = felix86_get_pthread_attr_setsysflags_ptr();
-        if (!pthread_attr_setsysflags) {
-            // Not using the custom glibc, use the old method
-            pthread_attr_destroy(&attr);
-            return CloneMe(host_clone_args);
+    pthread_attr_setstack(&attr, stack, tls_donor_stack_size);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    state->ptrace_data.stop_info.tls_donor_stack = (u64)stack;
+    pthread_t thread;
+    int error = pthread_create(&thread, &attr, tls_donor_trampoline, &donor);
+    pthread_attr_destroy(&attr);
+    if (error == 0) {
+        while (__atomic_load_n(&donor.alive, __ATOMIC_SEQ_CST) != 0) {
+            syscall(SYS_futex, &donor.alive, FUTEX_WAIT, 1, nullptr, nullptr, 0);
         }
+        wait_until_thread_is_gone(donor.tid);
+    }
+    state->ptrace_data.stop_info.tls_donor_stack = 0;
 
-        std::string sflags = flags_to_string(host_clone_args.guest_flags);
-        WARN("Using pthread_attr_setsysflags for clone with flags: %s", sflags.c_str());
-        u64 host_flags = host_clone_args.guest_flags | CLONE_SETTLS; // Always set a new host-side TLS
-        pthread_attr_setsysflags(&attr, host_flags);
+    if (error != 0) {
+        ::munmap(stack, tls_donor_stack_size);
+        return error;
     }
 
+    // Manually uncache the rseq cpuid as it won't be right on the cloned process
+    if (__rseq_size != 0) {
+        struct rseq* area = (struct rseq*)((u8*)donor.thread_pointer + __rseq_offset);
+        area->cpu_id_start = 0;
+        area->cpu_id = RSEQ_CPU_ID_UNINITIALIZED;
+    }
+
+    return 0;
+}
+
+static int clone_with_pthread(CloneArgs& host_clone_args) {
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, PTHREAD_STACK_MIN);
     pthread_t thread;
+    int error = pthread_create(&thread, &attr, pthread_handler, &host_clone_args);
+    pthread_attr_destroy(&attr);
+    if (error == 0) {
+        pthread_detach(thread);
+    }
+    return error;
+}
+
+static int clone_with_guest_flags(ThreadState* state, CloneArgs& host_clone_args) {
+    WARN("Running clone with uncommon flags: %s", flags_to_string(host_clone_args.guest_flags).c_str());
+
+    u64 full = -1ull;
+    u64 old_mask;
+    ASSERT(syscall(SYS_rt_sigprocmask, SIG_SETMASK, &full, &old_mask, sizeof(u64)) == 0);
+
+    // Create a pthread so that the system's glibc creates a valid TLS, and then steal that TLS and pass it to our
+    // actual process. The thing is that the actual cloned process may want flags that pthread_create doesn't pass.
+    // In the past we would use a custom glibc and change those flags, but that's not that great of an idea and probably
+    // pisses off packaging people so we migrated to this.
+    TLSDonor donor;
+    int error = create_tls_donor(state, donor);
+    if (error == 0) {
+        u64 host_flags = host_clone_args.guest_flags & ~(u64)(CLONE_PARENT_SETTID | CLONE_CHILD_SETTID | CLONE_CHILD_CLEARTID);
+        host_flags |= CLONE_SETTLS;
+        if (donor.cached_tid) {
+            host_flags |= CLONE_CHILD_SETTID | CLONE_CHILD_CLEARTID;
+        }
+
+        pid_t* pidfd = host_clone_args.guest_flags & CLONE_PIDFD ? host_clone_args.parent_tid : nullptr;
+        if (clone(clone_handler, donor.stack_pointer, (int)host_flags, &host_clone_args, pidfd, donor.thread_pointer, donor.cached_tid) < 0) {
+            error = errno;
+        }
+    }
+
+    ASSERT(syscall(SYS_rt_sigprocmask, SIG_SETMASK, &old_mask, nullptr, sizeof(u64)) == 0);
+    return error;
+}
+
+static long CloneMe(CloneArgs& host_clone_args) {
+    ASSERT(host_clone_args.guest_flags & CLONE_VM);
+    ASSERT(!(host_clone_args.guest_flags & CLONE_VFORK)); // should be handled in a vfork handler
+    u64 pthread_create_flags =
+        CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SYSVSEM | CLONE_SIGHAND | CLONE_THREAD | CLONE_SETTLS | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID;
+
+    if ((host_clone_args.guest_flags & CLONE_PIDFD) && (host_clone_args.guest_flags & (CLONE_PARENT_SETTID | CLONE_DETACHED))) {
+        return -EINVAL;
+    }
+
+    // Seems like Zenity passes CLONE_DETACHED which is an ignored flag in `clone`
+    // Since it would ruin our guest_flags == pthread_create_flags comparison, we just remove it from the flag set here
+    host_clone_args.guest_flags &= ~CLONE_DETACHED;
+
     ThreadState* state = ThreadState::Get();
     bool trace_clone = state->ptrace_data.constants.flags & PTRACE_O_TRACECLONE;
     state->ptrace_data.stop_info.in_clone = true;
-    int result = pthread_create(&thread, &attr, pthread_handler, &host_clone_args);
-    state->ptrace_data.stop_info.in_clone = false;
-    pthread_attr_destroy(&attr);
-    if (result != 0) {
-        return -result;
+    int error =
+        host_clone_args.guest_flags == pthread_create_flags ? clone_with_pthread(host_clone_args) : clone_with_guest_flags(state, host_clone_args);
+    if (error != 0) {
+        state->ptrace_data.stop_info.in_clone = false;
+        return -error;
     }
-    pthread_detach(thread);
 
     // Wait for the pthread_handler to finish initialization and set this flag
     while (!__atomic_load_n(&host_clone_args.new_tid, __ATOMIC_SEQ_CST))
         ;
+    state->ptrace_data.stop_info.in_clone = false;
 
     if (Ptrace::is_traced(state) && trace_clone) {
         int sig = SIGTRAP;
@@ -642,7 +689,7 @@ long Threads::Clone(ThreadState* current_state, CloneArgs* args) {
     } else if (!clone_vm) {
         result = ForkMe(*args);
     } else {
-        result = NewCloneMe(*args);
+        result = CloneMe(*args);
     }
 
     return result;

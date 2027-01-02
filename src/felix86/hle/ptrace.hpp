@@ -66,6 +66,8 @@ enum class StopType : u64 {
 
 struct ThreadState;
 
+constexpr u64 tls_donor_stack_size = 128 * 1024;
+
 // TODO: find which are unused or can be removed
 struct PtraceData {
     // Written by tracee once during init
@@ -89,6 +91,7 @@ struct PtraceData {
         u8 ptrace_event;
         u64 event_msg;
         u64 sigmask;
+        u64 tls_donor_stack;
     } stop_info;
 
     // See FELIX86_PTRACE_CODE_DEFER
