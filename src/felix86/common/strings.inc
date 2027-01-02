@@ -62,9 +62,6 @@ X("This is a privileged executable but the emulator isn't installed in binfmt_mi
   "这是一个需要特权的程序，但模拟器尚未注册到 binfmt_misc，运行时可能会出现问题。请运行 `sudo felix86 -B` 进行注册，"
   "并确保已从 binfmt_misc 中移除其他 x86/x86-64 模拟器")
 
-X("Config file %s does not exist and cannot be created without root permissions. "
-  "Run `sudo felix86 --set-config general.rootfs_path=<path>` to create it.",
-  "配置文件 %s 不存在，且没有 root 权限无法创建。请运行 `sudo felix86 --set-config general.rootfs_path=<path>` 来创建它。")
 X("Default value", "默认值")
 X("Environment variable", "环境变量")
 X("Configuration file ", "配置文件 ")

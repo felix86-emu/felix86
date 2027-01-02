@@ -23,13 +23,6 @@
 #define ANSI_COLOR_BLACK_ON_PINK "\x1b[30;45m"
 #define ANSI_COLOR_BLACK_ON_WHITE "\x1b[30;47m"
 
-#ifndef SOURCE_PATH_SIZE
-#pragma message("SOURCE_PATH_SIZE was not defined correctly")
-#define __FILENAME__ __FILE__
-#else
-#define __FILENAME__ (&__FILE__[SOURCE_PATH_SIZE])
-#endif
-
 struct Logger {
     __attribute__((format(printf, 1, 2))) static void log(const char* format, ...);
 
@@ -111,7 +104,7 @@ private:
 
 #define ERROR(format, ...)                                                                                                                           \
     do {                                                                                                                                             \
-        Logger::log(ANSI_COLOR_BLACK_ON_RED "%s:%d (Thread: %d) " format ANSI_COLOR_RESET "\n", __FILENAME__, __LINE__, gettid(), ##__VA_ARGS__);    \
+        Logger::log(ANSI_COLOR_BLACK_ON_RED "%s:%d (Thread: %d) " format ANSI_COLOR_RESET "\n", __FILE_NAME__, __LINE__, gettid(), ##__VA_ARGS__);    \
         felix86_exit(1);                                                                                                                             \
     } while (0)
 
@@ -132,7 +125,7 @@ private:
 #define VERBOSE(format, ...)                                                                                                                         \
     do {                                                                                                                                             \
         if (g_config.verbose && !g_config.quiet) {                                                                                                   \
-            Logger::log(ANSI_COLOR_MAGENTA "%s:%d " format ANSI_COLOR_RESET "\n", __FILENAME__, __LINE__, ##__VA_ARGS__);                            \
+            Logger::log(ANSI_COLOR_MAGENTA "%s:%d " format ANSI_COLOR_RESET "\n", __FILE_NAME__, __LINE__, ##__VA_ARGS__);                            \
         }                                                                                                                                            \
     } while (0)
 

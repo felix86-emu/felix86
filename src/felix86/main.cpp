@@ -64,6 +64,15 @@ static void use_default_rootfs_if_unset() {
     }
 }
 
+static void use_default_thunks_if_unset() {
+#ifdef FELIX86_BUILD_THUNKING
+    std::error_code ec;
+    if (g_config.thunks_path.empty() && std::filesystem::is_directory(FELIX86_DEFAULT_THUNKS_PATH, ec)) {
+        g_config.thunks_path = FELIX86_DEFAULT_THUNKS_PATH;
+    }
+#endif
+}
+
 void __attribute__((noreturn)) enter_repl();
 
 static std::string version_full = get_version_full();
@@ -645,6 +654,7 @@ int main(int argc, char* argv[]) {
 #endif
 
     use_default_rootfs_if_unset();
+    use_default_thunks_if_unset();
     if (!g_config.no_rootfs && g_config.rootfs_path.empty()) {
         rootfs_not_set_error();
     }
