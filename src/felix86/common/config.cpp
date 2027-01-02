@@ -99,19 +99,13 @@ bool Config::initialize(bool ignore_envs) {
     if (!no_config_file) {
         config_path = getConfigFilePath();
 
-        if (!std::filesystem::exists(config_path)) {
-            if (geteuid() == 0) {
-                std::error_code ec;
-                std::filesystem::create_directories(config_path.parent_path(), ec);
-                save(config_path, g_config);
-                ASSERT_MSG(chown(config_path.c_str(), 0, 0) == 0, "Failed to chown(%s, 0, 0), errno: %d", config_path.c_str(), errno);
-                chmod(config_path.c_str(), 0644);
-                LOG("Created configuration file: %s", config_path.c_str());
-            } else {
-                ERROR("%s", TRF("Config file %s does not exist and cannot be created without root permissions. "
-                                "Run `sudo felix86 --set-config general.rootfs_path=<path>` to create it.",
-                                config_path.c_str()));
-            }
+        if (!std::filesystem::exists(config_path) && euid == 0) {
+            std::error_code ec;
+            std::filesystem::create_directories(config_path.parent_path(), ec);
+            save(config_path, g_config);
+            ASSERT_MSG(chown(config_path.c_str(), 0, 0) == 0, "Failed to chown(%s, 0, 0), errno: %d", config_path.c_str(), errno);
+            chmod(config_path.c_str(), 0644);
+            LOG("Created configuration file: %s", config_path.c_str());
         }
 
         if (euid != 0) {
@@ -119,7 +113,9 @@ bool Config::initialize(bool ignore_envs) {
         }
     }
 
-    g_config = load(config_path, ignore_envs);
+    std::error_code config_ec;
+    bool config_exists = std::filesystem::exists(config_path, config_ec);
+    g_config = load(config_exists ? config_path : std::filesystem::path{}, ignore_envs);
     g_config.config_path = config_path;
 
     const char* profile = is_secure ? nullptr : getenv("FELIX86_PROFILE");

@@ -7,6 +7,7 @@ option(FELIX86_VALIDATE_BINFMT_MISC "Warn if felix86 binary is not the one insta
 option(FELIX86_PACKAGE_MANAGED "Installation managed by the package manager" OFF)
 set(FELIX86_CONFIG_PATH "/etc/opt/felix86/config.toml" CACHE STRING "Path to the system-wide configuration file")
 set(FELIX86_DEFAULT_ROOTFS_PATH "/opt/felix86/rootfs" CACHE STRING "Rootfs path used when general.rootfs_path is not set")
+set(FELIX86_DEFAULT_THUNKS_PATH "/opt/felix86/lib" CACHE STRING "Thunk libraries path used when general.thunks_path is not set")
 set(FELIX86_SYSTEM_PROFILES_PATH "/opt/felix86/profiles" CACHE STRING "System-wide profiles directory")
 
 project(felix86)
@@ -23,11 +24,6 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
     message(STATUS "Enabling link time optimization for Release build")
     set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
 endif()
-
-# Set the "SOURCE_PATH_SIZE" variable to the size of the source directory
-# We can abuse this to truncate the __FILE__ macro to only show the filename
-string(LENGTH "${CMAKE_SOURCE_DIR}/" SOURCE_PATH_SIZE)
-add_definitions("-DSOURCE_PATH_SIZE=${SOURCE_PATH_SIZE}")
 
 CheckGitSetup()
 
@@ -118,12 +114,12 @@ set(BISCUIT_CODE_BUFFER_MMAP ON)
 set(BUILD_TESTING OFF)
 add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fno-rtti> $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>)
 add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-include${CMAKE_SOURCE_DIR}/src/felix86/common/assert_override.hpp>)
-add_subdirectory(external/biscuit)
+add_subdirectory(external/biscuit EXCLUDE_FROM_ALL)
 set(ZYDIS_FEATURE_ENCODER OFF CACHE BOOL "" FORCE)
 set(ZYDIS_FEATURE_AVX512 OFF CACHE BOOL "" FORCE)
 set(ZYDIS_FEATURE_KNC OFF CACHE BOOL "" FORCE)
-add_subdirectory(external/zydis)
-add_subdirectory(external/fmt)
+add_subdirectory(external/zydis EXCLUDE_FROM_ALL)
+add_subdirectory(external/fmt EXCLUDE_FROM_ALL)
 add_subdirectory(external/berkeley-softfloat-3)
 add_subdirectory(external/cephes)
 add_subdirectory(src/felix86/hle/vdso)
@@ -257,6 +253,7 @@ endif()
 
 target_compile_definitions(felix86_core PUBLIC FELIX86_CONFIG_PATH="${FELIX86_CONFIG_PATH}")
 target_compile_definitions(felix86_core PUBLIC FELIX86_DEFAULT_ROOTFS_PATH="${FELIX86_DEFAULT_ROOTFS_PATH}")
+target_compile_definitions(felix86_core PUBLIC FELIX86_DEFAULT_THUNKS_PATH="${FELIX86_DEFAULT_THUNKS_PATH}")
 target_compile_definitions(felix86_core PUBLIC FELIX86_SYSTEM_PROFILES_PATH="${FELIX86_SYSTEM_PROFILES_PATH}")
 
 
@@ -279,6 +276,7 @@ endif()
 add_executable(felix86)
 target_sources(felix86 PRIVATE src/felix86/main.cpp)
 target_link_libraries(felix86 PRIVATE felix86_core)
+install(TARGETS felix86 RUNTIME DESTINATION bin)
 
 if (BUILD_REPL)
     find_package(PkgConfig REQUIRED)
@@ -317,7 +315,7 @@ if (BUILD_LATENCY_MEASURER)
 endif()
 
 if (BUILD_TESTS)
-    add_subdirectory(external/Catch2)
+    add_subdirectory(external/Catch2 EXCLUDE_FROM_ALL)
     set(FELIX86_TEST_SOURCES
         tests/common.cpp
         tests/FEX/fex_test_loader.cpp

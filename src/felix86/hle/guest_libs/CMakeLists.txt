@@ -64,3 +64,7 @@ add_library(luajit-5.1 SHARED libluajit-5.1.c $<TARGET_OBJECTS:luajit-5.1-asm>)
 set_target_properties(luajit-5.1 PROPERTIES
     OUTPUT_NAME "luajit-5.1"
 )
+
+install(TARGETS wayland-client vulkan GLX GL luajit-5.1
+    LIBRARY DESTINATION lib/felix86/${CMAKE_SYSTEM_PROCESSOR}-linux-gnu
+)
