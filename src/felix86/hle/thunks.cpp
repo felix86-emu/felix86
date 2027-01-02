@@ -1230,7 +1230,7 @@ void Thunks::initialize() {
                 ptr = dlsym(libvulkan, metadata.function_name);
             }
 
-            constexpr const char* x11_name = "libX11.so";
+            constexpr const char* x11_name = "libX11.so.6";
             libX11 = dlopen(x11_name, RTLD_NOW | RTLD_LOCAL);
             if (!libX11) {
                 WARN("I couldn't open libX11.so, error: %s", dlerror());
