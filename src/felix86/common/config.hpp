@@ -10,6 +10,12 @@
 #include <string>
 #include "felix86/common/types.hpp"
 
+#ifdef FELIX86_PACKAGE_MANAGED
+#define FELIX86_BINFMT_MISC_DEFAULT true
+#else
+#define FELIX86_BINFMT_MISC_DEFAULT false
+#endif
+
 struct toml_datum_t;
 
 /// Represents where the configuration was sourced from.
